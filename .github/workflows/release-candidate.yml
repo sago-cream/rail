@@ -1,0 +1,60 @@
+name: Verified release candidate
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Reviewed immutable release tag
+        required: true
+        type: string
+permissions:
+  contents: read
+concurrency:
+  group: rail-release
+  cancel-in-progress: false
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      TAG: ${{ inputs.tag }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '24'
+          package-manager-cache: false
+      - uses: oven-sh/setup-bun@v2
+      - run: python3 scripts/test-release-control.py
+      - run: python3 scripts/release-control.py check-tag "$TAG"
+      - run: bun install --frozen-lockfile
+      - run: bun run check
+      - name: Pack and smoke-test the actual npm tarball
+        run: |
+          mkdir assets
+          npm pack ./packages/create-rail --pack-destination assets
+          archive="$PWD/assets/create-rail-${TAG#v}.tgz"
+          [[ -f "$archive" ]]
+          smoke=$(mktemp -d)
+          npm install --prefix "$smoke" "$archive"
+          "$smoke/node_modules/.bin/create-rail" --vite --bun --noInstall --noRepo "$smoke/vite-app"
+          "$smoke/node_modules/.bin/create-rail" --next --bun --noInstall --noRepo "$smoke/next-app"
+      - name: Seal the verified candidate and attach it to a draft
+        run: |
+          python3 scripts/release-control.py seal "$TAG" assets verified
+          if ! gh release view "$TAG" >/dev/null 2>&1; then
+            gh release create "$TAG" --draft --verify-tag --notes-file release/notes.md
+          fi
+          [[ "$(gh release view "$TAG" --json isDraft --jq .isDraft)" == true ]]
+          gh release upload "$TAG" assets/*.tgz --clobber
+      - uses: actions/upload-artifact@v4
+        with:
+          name: verified-release
+          path: verified
+          retention-days: 90
+          if-no-files-found: error
+          overwrite: true

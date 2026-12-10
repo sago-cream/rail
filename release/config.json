@@ -1,0 +1,4 @@
+{
+    "assets": ["create-rail-{version}.tgz"],
+    "versionFiles": ["package.json", "packages/create-rail/package.json"]
+}

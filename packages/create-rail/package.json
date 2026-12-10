@@ -5,11 +5,11 @@
     "description": "Create a clean React app with strict checks that keep coding agents in line.",
     "repository": {
         "type": "git",
-        "url": "git+https://github.com/sago-cream/create-rail.git"
+        "url": "git+https://github.com/sago-cream/rail.git"
     },
-    "homepage": "https://github.com/sago-cream/create-rail#readme",
+    "homepage": "https://github.com/sago-cream/rail#readme",
     "bugs": {
-        "url": "https://github.com/sago-cream/create-rail/issues"
+        "url": "https://github.com/sago-cream/rail/issues"
     },
     "keywords": [
         "coding-agents",
