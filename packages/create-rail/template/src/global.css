@@ -16,8 +16,7 @@ html {
 }
 
 body {
-    min-width: 320px;
-    min-height: 100vh;
+    min-block-size: 100svh;
     font: var(--font-body-md);
     line-height: 1.5;
     background-color: var(--clr-bg);
@@ -33,11 +32,11 @@ a {
 }
 
 #root {
-    min-height: 100vh;
+    min-block-size: 100svh;
 }
 
 .app {
-    min-height: 100vh;
+    min-block-size: 100svh;
     display: grid;
     place-items: center;
     padding: var(--space-32) var(--space-24);

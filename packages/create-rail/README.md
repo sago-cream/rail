@@ -31,5 +31,7 @@ pnpm create rail@latest
 bun create rail@latest
 ```
 
+Use `--vite` (default), `--next` for static export, or `--next-server` for full-stack Next.js. Pass `--styled` to include the design tokens.
+
 Full CLI usage and flags:
 [docs/CLI.md](https://github.com/sago-cream/create-rail/blob/main/docs/CLI.md)

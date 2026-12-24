@@ -2,14 +2,15 @@
 
 - `[dir]`: scaffold into a new directory instead of the current one
 - `--vite`: scaffold a Vite app without showing the framework prompt
-- `--next`: scaffold a Next.js App Router SPA export without showing the framework prompt
+- `--next`: scaffold a Next.js App Router static export into `dist/`
+- `--next-server`: scaffold a full-stack Next.js App Router app with `next start`
 - `--bun`: use Bun for the scaffolded app and write `bunfig.toml`
 - `--npm`: use npm for the scaffolded app and write `.npmrc`
 - `--pnpm`: use pnpm for the scaffolded app and write `pnpm-workspace.yaml`
 - `--yarn`: use Yarn for the scaffolded app and write `.yarnrc.yml`
 - `--styled`: include the styled starter and design tokens without showing the
   styling prompt
-- `--minimal`: include only a minimal global CSS reset without showing the
+- `--minimal`: include only a minimal global CSS reset (default) without showing the
   styling prompt
 - `--lucide`: include Lucide React without showing the icon prompt (default)
 - `--noLucide`: omit Lucide React without showing the icon prompt
@@ -24,12 +25,16 @@
 
 Interactive runs prompt for the framework, package manager, starter styling,
 Lucide React, TanStack Query, and Vite browser opening. Non-interactive runs
-default to Vite, Bun, styled CSS, Lucide enabled, TanStack Query disabled, and
+default to Vite, Bun, minimal CSS, Lucide enabled, TanStack Query disabled, and
 browser opening disabled unless overridden by the flags above.
 
 When the CLI creates a git repository, it keeps the Husky pre-commit hook and
 runs lint-staged with the selected package manager. Repo-less scaffolds omit
 that git-only tooling.
+
+Both Next.js modes start with a server component at `src/app/page.tsx`.
+Add routes under `src/app/`. Only the optional Query provider needs a client boundary.
+Use `--next-server` for APIs that handle requests at runtime.
 
 ## Dependency versions
 
@@ -46,6 +51,8 @@ installed version. If it is unavailable when using `--noInstall`, the field is
 omitted until you install and configure your package manager.
 
 ## Smoke Test
+
+Run `bun run test:build` to install and check all three starters in temporary directories with Bun.
 
 Run the local CLI end-to-end with a temporary target directory:
 

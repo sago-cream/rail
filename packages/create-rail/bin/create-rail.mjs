@@ -12,7 +12,9 @@ import {
 } from 'node:fs';
 import { basename, join, resolve } from 'node:path';
 
+import { parseCliArgs } from './args.mjs';
 import { dependencyVersions } from './dependency-versions.mjs';
+import { writeNextAppFiles } from './next.mjs';
 import {
     closePrompts,
     confirm,
@@ -28,7 +30,6 @@ import {
 
 const templatePath = new URL('../template/', import.meta.url);
 const defaultAppName = 'my-app';
-const packageManagers = ['bun', 'npm', 'pnpm', 'yarn'];
 const rawArgs = process.argv.slice(2);
 const parsedArgs = parseCliArgs(rawArgs);
 let selectedPackageManager = resolvePackageManager(parsedArgs);
@@ -91,6 +92,7 @@ async function main() {
     console.log(`- .gitignore: framework build artifacts`);
     console.log(`- README.md: install/dev/check commands`);
     console.log(`- package manager config: ${packageManagerConfigFile()}`);
+    updateStylingFiles(join(targetPath, 'src/global.css'));
     updateFrameworkFiles();
     updateAppText();
     updateGitIgnore();
@@ -162,10 +164,12 @@ function updatePackageJson(repoPlan) {
         delete packageJson.devDependencies.husky;
         delete packageJson.devDependencies['lint-staged'];
     }
-    if (selectedFramework === 'next') {
+    if (selectedFramework !== 'vite') {
         packageJson.scripts.dev = 'next dev';
         packageJson.scripts.build = 'next build';
         delete packageJson.scripts.preview;
+        if (selectedFramework === 'next-server')
+            packageJson.scripts.start = 'next start';
         packageJson.scripts.check =
             'tsc -p tsconfig.json --noEmit && eslint . && prettier . --check && next build';
         packageJson.dependencies.next = dependencyVersions.next;
@@ -173,9 +177,6 @@ function updatePackageJson(repoPlan) {
             dependencyVersions['@next/eslint-plugin-next'];
         delete packageJson.devDependencies['@vitejs/plugin-react'];
         delete packageJson.devDependencies.vite;
-    } else {
-        packageJson.scripts.check =
-            'tsc -p tsconfig.json --noEmit && eslint . && prettier . --check && vite build';
     }
     packageJson.packageManager = packageManagerDeclaration();
 
@@ -193,24 +194,34 @@ function updateAppText() {
 }
 
 function updateFrameworkFiles() {
-    if (selectedFramework === 'next') {
-        writeNextAppFiles();
+    if (selectedFramework !== 'vite') {
+        writeNextAppFiles(
+            targetPath,
+            appName,
+            selectedFramework === 'next',
+            shouldIncludeQuery
+        );
         return;
     }
 
     const viteConfigPath = join(targetPath, 'vite.config.mjs');
-    replaceInFile(
-        viteConfigPath,
-        '    server: {\n        open: true,\n    },\n',
-        { with: '' }
-    );
     if (shouldOpenBrowser) {
         replaceInFile(viteConfigPath, '    plugins: [react()],\n', {
             with: '    plugins: [react()],\n    server: {\n        open: true,\n    },\n',
         });
     }
-    writeFileSync(join(targetPath, 'src/main.tsx'), viteMain());
-    updateStylingFiles(join(targetPath, 'src/global.css'));
+    if (shouldIncludeQuery) {
+        const main = join(targetPath, 'src/main.tsx');
+        replaceInFile(main, 'import ReactDOM', {
+            with: "import { QueryClient, QueryClientProvider } from '@tanstack/react-query';\nimport ReactDOM",
+        });
+        replaceInFile(main, 'const rootElement', {
+            with: 'const queryClient = new QueryClient();\nconst rootElement',
+        });
+        replaceInFile(main, '        <App />', {
+            with: '        <QueryClientProvider client={queryClient}>\n            <App />\n        </QueryClientProvider>',
+        });
+    }
 }
 
 function updateStylingFiles(globalCssPath) {
@@ -219,11 +230,14 @@ function updateStylingFiles(globalCssPath) {
     }
 
     rmSync(join(targetPath, 'src/constants'), { force: true, recursive: true });
-    writeFileSync(globalCssPath, minimalGlobalCss());
+    writeFileSync(
+        globalCssPath,
+        readFileSync(new URL('./minimal.css', import.meta.url))
+    );
 }
 
 function updateGitIgnore() {
-    if (selectedFramework !== 'next') {
+    if (selectedFramework === 'vite') {
         return;
     }
 
@@ -300,7 +314,7 @@ function writeAppReadme() {
     const securityNote = securityNoteForPackageManager();
     const readme = `# ${appName}
 
-Created with Rail using ${frameworkDescription(selectedFramework)}.
+Created with Rail using ${frameworkLabel(selectedFramework)}.
 
 ## Install
 
@@ -335,7 +349,8 @@ async function planFramework() {
         message: 'Framework',
         options: [
             { label: 'Vite', value: 'vite' },
-            { label: 'Next.js', value: 'next' },
+            { label: 'Next.js (static export)', value: 'next' },
+            { label: 'Next.js (server)', value: 'next-server' },
         ],
         initialValue: 'vite',
     });
@@ -375,7 +390,7 @@ async function planStyling() {
             { label: 'Styled', value: 'styled' },
             { label: 'Minimal', value: 'minimal' },
         ],
-        initialValue: 'styled',
+        initialValue: 'minimal',
     });
     gap();
 
@@ -615,120 +630,6 @@ function toPackageName(value) {
     return name || defaultAppName;
 }
 
-function parseCliArgs(args) {
-    const parsedArgs = {
-        framework: null,
-        lucide: null,
-        noInstall: false,
-        noRepo: false,
-        open: null,
-        packageManager: null,
-        query: null,
-        styling: null,
-        targetArg: null,
-    };
-
-    for (const arg of args) {
-        switch (arg) {
-            case '--vite':
-                setFrameworkOverride(parsedArgs, 'vite');
-                continue;
-            case '--next':
-                setFrameworkOverride(parsedArgs, 'next');
-                continue;
-            case '--bun':
-                setPackageManagerOverride(parsedArgs, 'bun');
-                continue;
-            case '--npm':
-                setPackageManagerOverride(parsedArgs, 'npm');
-                continue;
-            case '--pnpm':
-                setPackageManagerOverride(parsedArgs, 'pnpm');
-                continue;
-            case '--yarn':
-                setPackageManagerOverride(parsedArgs, 'yarn');
-                continue;
-            case '--styled':
-                setStylingOverride(parsedArgs, 'styled');
-                continue;
-            case '--minimal':
-                setStylingOverride(parsedArgs, 'minimal');
-                continue;
-            case '--lucide':
-                setBooleanOverride(parsedArgs, 'lucide', true);
-                continue;
-            case '--noLucide':
-                setBooleanOverride(parsedArgs, 'lucide', false);
-                continue;
-            case '--query':
-                setBooleanOverride(parsedArgs, 'query', true);
-                continue;
-            case '--noQuery':
-                setBooleanOverride(parsedArgs, 'query', false);
-                continue;
-            case '--open':
-                setBooleanOverride(parsedArgs, 'open', true);
-                continue;
-            case '--noOpen':
-                setBooleanOverride(parsedArgs, 'open', false);
-                continue;
-            case '--noInstall':
-                parsedArgs.noInstall = true;
-                continue;
-            case '--noRepo':
-                parsedArgs.noRepo = true;
-                continue;
-            default:
-                if (arg.startsWith('--')) {
-                    fail(`Unsupported option: ${arg}`);
-                }
-
-                if (parsedArgs.targetArg) {
-                    fail(`Unexpected argument: ${arg}`);
-                }
-
-                parsedArgs.targetArg = arg;
-        }
-    }
-
-    return parsedArgs;
-}
-
-function setFrameworkOverride(parsedArgs, framework) {
-    if (parsedArgs.framework && parsedArgs.framework !== framework) {
-        fail('Pass only one of --vite or --next.');
-    }
-
-    parsedArgs.framework = framework;
-}
-
-function setPackageManagerOverride(parsedArgs, packageManager) {
-    if (
-        parsedArgs.packageManager &&
-        parsedArgs.packageManager !== packageManager
-    ) {
-        fail('Pass only one of --bun, --npm, --pnpm, or --yarn.');
-    }
-
-    parsedArgs.packageManager = packageManager;
-}
-
-function setStylingOverride(parsedArgs, styling) {
-    if (parsedArgs.styling && parsedArgs.styling !== styling) {
-        fail('Pass only one of --styled or --minimal.');
-    }
-
-    parsedArgs.styling = styling;
-}
-
-function setBooleanOverride(parsedArgs, name, value) {
-    if (parsedArgs[name] !== null && parsedArgs[name] !== value) {
-        fail(`Pass only one value for ${name}.`);
-    }
-
-    parsedArgs[name] = value;
-}
-
 function resolvePackageManager(parsedArgs) {
     return parsedArgs.packageManager ?? 'bun';
 }
@@ -738,7 +639,7 @@ function resolveFramework(parsedArgs) {
 }
 
 function resolveStyling(parsedArgs) {
-    return parsedArgs.styling ?? 'styled';
+    return parsedArgs.styling ?? 'minimal';
 }
 
 function readNpmBooleanFlag(name) {
@@ -748,12 +649,13 @@ function readNpmBooleanFlag(name) {
 }
 
 function logFrameworkFileChanges() {
-    if (selectedFramework === 'next') {
+    if (selectedFramework !== 'vite') {
         console.log(
-            `- Next app router files: src/app/layout.tsx, src/app/[[...slug]]/*`
+            `- Next app router files: src/app/layout.tsx, src/app/page.tsx`
         );
-        console.log(`- src/app/global.css: app styles and client bootstrap`);
-        console.log(`- Next config: next.config.mjs, next-env.d.ts`);
+        console.log(`- src/global.css: app styles`);
+        if (selectedFramework === 'next')
+            console.log('- next.config.mjs: static export');
         console.log(
             `- Vite files removed: index.html, vite.config.mjs, src/main.tsx`
         );
@@ -764,46 +666,14 @@ function logFrameworkFileChanges() {
     console.log(`- src/components/App.tsx: app name`);
 }
 
-function writeNextAppFiles() {
-    rmSync(join(targetPath, 'index.html'), { force: true });
-    rmSync(join(targetPath, 'vite.config.mjs'), { force: true });
-    rmSync(join(targetPath, 'src/main.tsx'), { force: true });
-    rmSync(join(targetPath, 'src/vite-env.d.ts'), { force: true });
-    rmSync(join(targetPath, 'src/global.css'), { force: true });
-
-    const appPath = join(targetPath, 'src/app');
-    const catchAllPath = join(appPath, '[[...slug]]');
-    mkdirSync(appPath, { recursive: true });
-    mkdirSync(catchAllPath, { recursive: true });
-
-    writeFileSync(join(targetPath, 'next-env.d.ts'), nextEnvTypes());
-    writeFileSync(join(targetPath, 'next.config.mjs'), nextConfig());
-    writeFileSync(join(targetPath, 'eslint.config.mjs'), nextEslintConfig());
-    writeFileSync(join(targetPath, 'tsconfig.json'), nextTsconfig());
-    writeFileSync(join(appPath, 'layout.tsx'), nextLayout());
-    writeFileSync(join(appPath, 'global.css'), nextGlobalCss());
-    updateStylingFiles(join(appPath, 'global.css'));
-    writeFileSync(join(catchAllPath, 'client.tsx'), nextClientPage());
-    writeFileSync(join(catchAllPath, 'page.tsx'), nextPage());
-}
-
 function frameworkLabel(framework) {
     switch (framework) {
         case 'vite':
             return 'Vite';
         case 'next':
-            return 'Next.js';
-        default:
-            fail(`Unsupported framework: ${framework}`);
-    }
-}
-
-function frameworkDescription(framework) {
-    switch (framework) {
-        case 'vite':
-            return 'Vite';
-        case 'next':
-            return 'Next.js App Router SPA';
+            return 'Next.js (static export)';
+        case 'next-server':
+            return 'Next.js (server)';
         default:
             fail(`Unsupported framework: ${framework}`);
     }
@@ -824,6 +694,7 @@ function frameworkTitle(framework) {
     switch (framework) {
         case 'vite':
             return 'Vite, React, and TypeScript.';
+        case 'next-server':
         case 'next':
             return 'Next.js, React, and TypeScript.';
         default:
@@ -863,286 +734,6 @@ export function App(): JSX.Element {
             </section>
         </main>
     );
-}
-`;
-}
-
-function viteMain() {
-    const queryImport = shouldIncludeQuery
-        ? "import { QueryClient, QueryClientProvider } from '@tanstack/react-query';\n"
-        : '';
-    const queryClient = shouldIncludeQuery
-        ? '\nconst queryClient = new QueryClient();\n'
-        : '';
-    const app = shouldIncludeQuery
-        ? `        <QueryClientProvider client={queryClient}>
-            <App />
-        </QueryClientProvider>`
-        : '        <App />';
-
-    return `import React from 'react';
-${queryImport}import ReactDOM from 'react-dom/client';
-
-import { App } from './components/App.js';
-
-import './global.css';
-${queryClient}
-const rootElement = document.querySelector('#root');
-
-if (rootElement === null) {
-    throw new Error('Expected #root to exist before mounting the app.');
-}
-
-ReactDOM.createRoot(rootElement).render(
-    <React.StrictMode>
-${app}
-    </React.StrictMode>
-);
-`;
-}
-
-function minimalGlobalCss() {
-    return `:root {
-    font-family: system-ui, sans-serif;
-}
-
-* {
-    box-sizing: border-box;
-}
-
-body {
-    min-width: 320px;
-    min-height: 100vh;
-    margin: 0;
-}
-`;
-}
-
-function nextEnvTypes() {
-    return `/// <reference types="next" />
-/// <reference types="next/image-types/global" />
-
-// This file should not be edited.
-`;
-}
-
-function nextConfig() {
-    return `/** @type {import("next").NextConfig} */
-const nextConfig = {
-    distDir: './dist',
-    output: 'export',
-};
-
-export default nextConfig;
-`;
-}
-
-function nextEslintConfig() {
-    return `import nextPlugin from '@next/eslint-plugin-next';
-import { completeConfigBase } from 'eslint-config-complete';
-
-export default [
-    ...completeConfigBase,
-
-    { ignores: ['.next/**', 'dist/**', 'node_modules/**'] },
-
-    {
-        plugins: {
-            '@next/next': nextPlugin,
-        },
-        rules: {
-            ...nextPlugin.configs.recommended.rules,
-            ...nextPlugin.configs['core-web-vitals'].rules,
-            '@stylistic/quotes': ['error', 'single', { avoidEscape: true }],
-            'import-x/no-unassigned-import': ['error', { allow: ['**/*.css'] }],
-        },
-    },
-
-    {
-        files: ['src/app/**/*.tsx'],
-        rules: {
-            '@typescript-eslint/explicit-module-boundary-types': 'off',
-            'complete/no-mutable-return': 'off',
-            'import-x/no-default-export': 'off',
-            'n/file-extension-in-import': 'off',
-        },
-    },
-];
-`;
-}
-
-function nextTsconfig() {
-    return `{
-    "compilerOptions": {
-        "target": "ES2022",
-        "lib": ["DOM", "DOM.Iterable", "ES2022"],
-        "allowJs": false,
-        "skipLibCheck": true,
-        "strict": true,
-        "noEmit": true,
-        "esModuleInterop": true,
-        "module": "ESNext",
-        "moduleResolution": "Bundler",
-        "resolveJsonModule": true,
-        "isolatedModules": true,
-        "jsx": "react-jsx",
-        "incremental": true,
-        "noUnusedLocals": true,
-        "noUnusedParameters": true,
-        "noFallthroughCasesInSwitch": true,
-        "plugins": [
-            {
-                "name": "next"
-            }
-        ],
-        "paths": {
-            "@/*": ["./src/*"]
-        }
-    },
-    "include": [
-        "next-env.d.ts",
-        "src/**/*.ts",
-        "src/**/*.tsx",
-        ".next/dev/types/**/*.ts",
-        ".next/types/**/*.ts"
-    ],
-    "exclude": ["node_modules"]
-}
-`;
-}
-
-function nextLayout() {
-    return `import type { JSX, PropsWithChildren } from 'react';
-import type { Metadata } from 'next';
-
-import './global.css';
-
-export const metadata: Metadata = {
-    title: '${appName}',
-    description: 'Created with Rail.',
-};
-
-export default function RootLayout({
-    children,
-}: PropsWithChildren): JSX.Element {
-    return (
-        <html lang='en'>
-            <body>{children}</body>
-        </html>
-    );
-}
-`;
-}
-
-function nextClientPage() {
-    const imports = shouldIncludeQuery
-        ? `import type { JSX } from 'react';
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-
-import { App } from '@/components/App';`
-        : `import type { JSX } from 'react';
-
-import { App } from '@/components/App';`;
-    const queryClient = shouldIncludeQuery
-        ? '\n\nconst queryClient = new QueryClient();'
-        : '';
-    const app = shouldIncludeQuery
-        ? `    return (
-        <QueryClientProvider client={queryClient}>
-            <App />
-        </QueryClientProvider>
-    );`
-        : '    return <App />;';
-
-    return `'use client';
-
-${imports}${queryClient}
-
-export function ClientOnly(): JSX.Element {
-${app}
-}
-`;
-}
-
-function nextPage() {
-    return `import type { JSX } from 'react';
-
-import { ClientOnly } from './client';
-
-export function generateStaticParams() {
-    return [{ slug: [''] }];
-}
-
-export default function HomePage(): JSX.Element {
-    return <ClientOnly />;
-}
-`;
-}
-
-function nextGlobalCss() {
-    return `@import '../constants/color.css';
-@import '../constants/font.css';
-
-/* Keep global.css for resets, tokens, and app shell. Put component CSS next to
-   its component, like components/Nav.tsx with components/Nav.css. */
-
-* {
-    margin: 0;
-    padding: 0;
-    box-sizing: border-box;
-}
-
-html {
-    background-color: var(--clr-bg);
-    color: var(--clr-text);
-}
-
-body {
-    min-width: 320px;
-    min-height: 100vh;
-    font: var(--font-body-md);
-    line-height: 1.5;
-    background-color: var(--clr-bg);
-}
-
-a {
-    color: inherit;
-}
-
-:focus-visible {
-    outline: calc(var(--space-16) / 8) solid var(--clr-accent);
-    outline-offset: calc(var(--space-16) / 8);
-}
-
-.app {
-    min-height: 100vh;
-    display: grid;
-    place-items: center;
-    padding: var(--space-32) var(--space-24);
-}
-
-.app__content {
-    display: grid;
-    justify-items: center;
-    gap: var(--space-16);
-    width: fit-content;
-    max-width: 100%;
-    text-align: center;
-}
-
-.app__eyebrow {
-    color: var(--clr-text-muted);
-    font: var(--font-label);
-    letter-spacing: 0.08em;
-    text-transform: uppercase;
-}
-
-.app__title {
-    font: var(--font-display);
-}
-
-.app__description {
-    color: var(--clr-text-muted);
 }
 `;
 }
