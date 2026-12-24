@@ -21,7 +21,7 @@ for (const arg of rawArgs) {
         shouldSkipInstall = true;
     }
 
-    if (['--vite', '--next'].includes(arg)) {
+    if (['--vite', '--next', '--next-server'].includes(arg)) {
         framework = arg.slice(2);
     }
 
@@ -41,7 +41,7 @@ if (!hasExplicitPackageManager) {
 }
 
 const hasExplicitFramework = rawArgs.some((arg) =>
-    ['--vite', '--next'].includes(arg)
+    ['--vite', '--next', '--next-server'].includes(arg)
 );
 
 if (!hasExplicitFramework) {

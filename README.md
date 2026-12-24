@@ -7,14 +7,14 @@ linting, formatting, pre-commit checks, and dependency age gates. This lets your
 
 ## What Rail sets up
 
-- Vite or Next.js App Router SPA export
+- Vite or Next.js App Router (static export or server)
 - React 19 and TypeScript 6
 - ESLint with `eslint-config-complete`
 - Prettier with sorted imports
 - Husky and lint-staged checks for generated Git repositories
 - Package-age gating for supply-chain security
 - VS Code linting and formatting settings
-- Styled or minimal starter CSS
+- Minimal CSS by default with an optional styled starter
 - Optional Lucide React and TanStack React Query
 
 ## Create an App
@@ -42,6 +42,8 @@ pnpm create rail@latest
 ```bash
 bun create rail@latest
 ```
+
+Use `--vite` (default), `--next` for static export, or `--next-server` for full-stack Next.js. Pass `--styled` to include the design tokens.
 
 Full CLI usage, flags, and repository behavior are documented in
 [`docs/CLI.md`](./docs/CLI.md).

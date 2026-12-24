@@ -33,7 +33,7 @@ const managers = {
     yarn: { version: '4.10.0', config: '.yarnrc.yml', gate: '7d' },
 };
 
-for (const framework of ['vite', 'next']) {
+for (const framework of ['vite', 'next', 'next-server']) {
     for (const [manager, { version, config, gate }] of Object.entries(
         managers
     )) {
@@ -77,7 +77,25 @@ for (const framework of ['vite', 'next']) {
                 pkg.dependencies['@tanstack/react-query'],
                 dependencyVersions['@tanstack/react-query']
             );
-            if (framework === 'next') {
+            assert.equal(existsSync(join(target, 'src/constants')), false);
+            assert.match(
+                readFileSync(join(target, 'src/global.css'), 'utf8'),
+                /100svh/
+            );
+            if (framework !== 'vite') {
+                assert.equal(
+                    existsSync(join(target, 'next.config.mjs')),
+                    framework === 'next'
+                );
+                assert.equal(
+                    pkg.scripts.start,
+                    framework === 'next-server' ? 'next start' : undefined
+                );
+                assert.doesNotMatch(
+                    readFileSync(join(target, 'src/app/page.tsx'), 'utf8'),
+                    /use client/
+                );
+                assert.ok(existsSync(join(target, 'src/app/providers.tsx')));
                 assert.equal(pkg.dependencies.next, dependencyVersions.next);
                 assert.equal(
                     pkg.devDependencies['@next/eslint-plugin-next'],
